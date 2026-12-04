@@ -128,7 +128,7 @@ function render() {
     for (const task of tasks.filter(t => t.date === key)) list.append(makeTask(task));
     const form = document.createElement('form'); form.className = 'add-form';
     const input = document.createElement('input'); input.placeholder = '+ Добавить задачу'; input.setAttribute('aria-label', `Новая задача на ${days[i]}`); input.maxLength = 300;
-    const button = document.createElement('button'); button.type = 'submit'; button.textContent = '+'; button.setAttribute('aria-label', 'Добавить задачу'); form.append(input, button);
+    const button = document.createElement('button'); button.type = 'submit'; button.textContent = 'Добавить'; button.setAttribute('aria-label', 'Добавить задачу'); form.append(input, button);
     form.addEventListener('submit', e => {
       e.preventDefault(); const text = input.value.trim(); if (!text) return;
       tasks.push({ id: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`, date: key, text, done: false });
