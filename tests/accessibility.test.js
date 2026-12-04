@@ -81,3 +81,42 @@ test('узкий экран: все дни в одном ряду, длинны�
     assert.equal(metrics.buttonsFit, true);
   } finally { await p.close(); }
 });
+
+test('на телефоне виден один день, можно пролистать неделю и добавить задачу', async () => {
+  for (const width of [320, 375, 430]) {
+    const p = await open(width);
+    try {
+      const state = await p.evaluate(() => {
+        const scroll = document.querySelector('.scroll');
+        const days = [...document.querySelectorAll('.day')];
+        return { width: scroll.clientWidth, dayWidth: days[0].getBoundingClientRect().width,
+          snap: getComputedStyle(scroll).scrollSnapType, start: days.map(d => d.offsetLeft) };
+      });
+      assert.ok(Math.abs(state.width - state.dayWidth) < 1);
+      assert.match(state.snap, /x mandatory/);
+      for (let i = 0; i < 7; i++) {
+        const current = await p.evaluate(i => {
+          const scroll = document.querySelector('.scroll');
+          const day = document.querySelectorAll('.day')[i];
+          scroll.scrollLeft = day.offsetLeft - document.querySelector('.week').offsetLeft;
+          const container = scroll.getBoundingClientRect(), box = day.getBoundingClientRect();
+          return { left: box.left - container.left, right: box.right - container.right };
+        }, i);
+        assert.ok(Math.abs(current.left) < 2 && Math.abs(current.right) < 2);
+      }
+      await p.evaluate(() => {
+        const scroll = document.querySelector('.scroll'), day = document.querySelectorAll('.day')[2];
+        scroll.scrollLeft = day.offsetLeft - document.querySelector('.week').offsetLeft;
+      });
+      const input = p.locator('.day').nth(2).locator('.add-form input');
+      await input.fill('Пример задачи'); await input.press('Enter');
+      assert.equal(await p.locator('.day').nth(2).locator('.task-text').innerText(), 'Пример задачи');
+      const offset = await p.evaluate(() => {
+        const scroll = document.querySelector('.scroll').getBoundingClientRect();
+        const day = document.querySelectorAll('.day')[2].getBoundingClientRect();
+        return day.left - scroll.left;
+      });
+      assert.ok(Math.abs(offset) < 2);
+    } finally { await p.close(); }
+  }
+});

@@ -153,6 +153,7 @@ function makeTask(task) {
   return row;
 }
 function render() {
+  const scroll = weekEl.parentElement, previousScroll = scroll.scrollLeft;
   editing = null;
   const end = addDays(weekStart, 6), opts = { day: 'numeric', month: 'long' };
   title.textContent = `${weekStart.toLocaleDateString('ru-RU', weekStart.getFullYear() === end.getFullYear() ? opts : { ...opts, year: 'numeric' })} — ${end.toLocaleDateString('ru-RU', { ...opts, year: 'numeric' })}`;
@@ -204,6 +205,7 @@ function render() {
     });
     day.append(head, list, form); weekEl.append(day);
   }
+  scroll.scrollLeft = previousScroll;
 }
 // Отмена правки при переходе к другому действию, не удаляя элемент, на который нажали.
 let pointerActive = false;

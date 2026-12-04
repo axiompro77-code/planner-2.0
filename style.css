@@ -12,3 +12,5 @@
 
 /* Читаемые подписи и крупные кнопки для касаний. */
 .subtitle,.hint,.mobile-hint,.day-date,footer{color:#536b5e}.add-form input::placeholder{color:#60796b}.date-number{color:#577364}.task-actions button{color:#426353;font-size:1rem}.day{overflow:visible}.task-actions button:focus-visible{outline-offset:0}@media(max-width:700px){.week{grid-template-columns:repeat(7,minmax(270px,1fr));min-width:1950px}.task-actions button{min-width:44px;min-height:44px}.add-form button,.nav button{min-height:44px}.check{width:24px;height:24px}}
+
+@media(max-width:700px){.scroll{scroll-snap-type:x mandatory;overscroll-behavior-x:contain}.week{width:100%;min-width:0;grid-template-columns:repeat(7,100%)}.day{scroll-snap-align:start;scroll-snap-stop:always}}
