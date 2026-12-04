@@ -48,11 +48,20 @@ function makeButton(label, text, fn) {
   b.addEventListener('click', fn);
   return b;
 }
-function cancelEdit() {
+function taskControl(taskId, action) {
+  const row = [...weekEl.querySelectorAll('.task')].find(item => item.dataset.id === taskId);
+  return row && row.querySelector(`[data-action="${action}"]`);
+}
+function focusTask(taskId, action) {
+  const control = taskControl(taskId, action);
+  if (control && !control.disabled) control.focus();
+  else document.querySelector('#today').focus();
+}
+function cancelEdit(restoreFocus = false) {
   if (!editing) return;
   const { task, row } = editing;
   editing = null;
-  if (row.isConnected) row.replaceWith(makeTask(task));
+  if (row.isConnected) { row.replaceWith(makeTask(task)); if (restoreFocus) focusTask(task.id, 'edit'); }
 }
 function startEdit(task, row) {
   cancelEdit();
@@ -68,16 +77,16 @@ function startEdit(task, row) {
   error.className = 'edit-error'; error.hidden = true; error.setAttribute('role', 'alert');
   const actions = document.createElement('div'); actions.className = 'edit-actions';
   const saveButton = document.createElement('button'); saveButton.type = 'submit'; saveButton.textContent = 'Сохранить';
-  const cancelButton = makeButton('Отменить редактирование', 'Отмена', () => { cancelEdit(); });
+  const cancelButton = makeButton('Отменить редактирование', 'Отмена', () => { cancelEdit(true); });
   actions.append(saveButton, cancelButton);
   form.append(input, error, actions);
   form.addEventListener('submit', event => {
     event.preventDefault();
     const text = input.value.trim();
     if (!text) { error.textContent = 'Введите название задачи.'; error.hidden = false; input.focus(); return; }
-    task.text = text; editing = null; save(); render(); announce('Задача изменена.');
+    task.text = text; editing = null; save(); render(); focusTask(task.id, 'edit'); announce('Задача изменена.');
   });
-  input.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); cancelEdit(); } });
+  input.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); cancelEdit(true); } });
   row.replaceChildren(form);
   input.focus(); input.select();
 }
@@ -100,7 +109,7 @@ function changeOrder(task, direction) {
   [tasks[a], tasks[b]] = [tasks[b], tasks[a]];
   save(); render();
   const button = weekEl.querySelector(`[data-id="${CSS.escape(task.id)}"] [data-order="${direction}"]`);
-  if (button && !button.disabled) button.focus();
+  if (button && !button.disabled) button.focus(); else focusTask(task.id, direction === -1 ? 'down' : 'up');
   announce('Порядок задач изменён.');
 }
 function clearDropHints() {
@@ -113,7 +122,8 @@ function makeTask(task) {
   row.addEventListener('dragend', () => { dragging = null; row.classList.remove('dragging'); clearDropHints(); });
   const check = document.createElement('input'); check.type = 'checkbox'; check.className = 'check'; check.checked = task.done;
   check.setAttribute('aria-label', `Выполнено: ${task.text}`);
-  check.addEventListener('change', () => { task.done = check.checked; save(); render(); });
+  check.dataset.action = 'check';
+  check.addEventListener('change', () => { task.done = check.checked; save(); render(); focusTask(task.id, 'check'); });
   const text = document.createElement('span'); text.className = 'task-text'; text.textContent = task.text;
   const actions = document.createElement('div'); actions.className = 'task-actions';
   const siblings = tasks.filter(t => t.date === task.date);
@@ -122,12 +132,23 @@ function makeTask(task) {
   const down = makeButton(`Вниз: ${task.text}`, '↓', () => changeOrder(task, 1));
   up.dataset.order = '-1'; down.dataset.order = '1';
   up.disabled = position === 0; down.disabled = position === siblings.length - 1;
-  actions.append(
-    up, down,
-    makeButton(`Изменить: ${task.text}`, '✎', () => startEdit(task, row)),
-    makeButton(`Перенести: ${task.text}`, '↗', () => { moving = task.id; moveDate.value = task.date; document.querySelector('#move-name').textContent = task.text; dialog.showModal(); }),
-    makeButton(`Удалить: ${task.text}`, '×', () => { if (confirm('Удалить задачу «' + task.text + '»?')) { tasks = tasks.filter(t => t.id !== task.id); save(); render(); } })
-  );
+  up.dataset.action = 'up'; down.dataset.action = 'down';
+  const editButton = makeButton(`Изменить: ${task.text}`, '✎', () => startEdit(task, row));
+  editButton.dataset.action = 'edit';
+  const moveButton = makeButton(`Перенести: ${task.text}`, '↗', () => {
+    moving = task.id; moveDate.value = task.date;
+    document.querySelector('#move-name').textContent = task.text; dialog.showModal(); moveDate.focus();
+  });
+  moveButton.dataset.action = 'move';
+  const deleteButton = makeButton(`Удалить: ${task.text}`, '×', () => {
+    if (confirm('Удалить задачу «' + task.text + '»?')) {
+      tasks = tasks.filter(t => t.id !== task.id); save(); render();
+      const fallback = weekEl.querySelector(`[aria-label="Новая задача на ${days[(parseDate(task.date).getDay() + 6) % 7]}"]`);
+      if (fallback) fallback.focus();
+    }
+  });
+  deleteButton.dataset.action = 'delete';
+  actions.append(up, down, editButton, moveButton, deleteButton);
   row.append(check, text, actions);
   return row;
 }
@@ -195,7 +216,9 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { co
 document.querySelector('#prev').addEventListener('click', () => { weekStart = addDays(weekStart, -7); render(); });
 document.querySelector('#next').addEventListener('click', () => { weekStart = addDays(weekStart, 7); render(); });
 document.querySelector('#today').addEventListener('click', () => { weekStart = startOfWeek(new Date()); render(); });
-document.querySelector('#cancel-move').addEventListener('click', () => dialog.close());
+function cancelMove() { dialog.close(); if (moving) focusTask(moving, 'move'); }
+document.querySelector('#cancel-move').addEventListener('click', cancelMove);
+dialog.addEventListener('cancel', e => { e.preventDefault(); cancelMove(); });
 moveForm.addEventListener('submit', e => {
   e.preventDefault();
   const task = tasks.find(t => t.id === moving);
@@ -203,7 +226,7 @@ moveForm.addEventListener('submit', e => {
   const date = moveDate.value;
   const changed = date !== task.date;
   if (changed) { moveTask(task, date); save(); }
-  dialog.close(); render();
+  dialog.close(); render(); focusTask(task.id, 'move');
   announce((changed ? 'Задача перенесена на ' : 'Дата задачи не изменилась: ') + parseDate(date).toLocaleDateString('ru-RU'));
 });
 render();
