@@ -81,17 +81,49 @@ function startEdit(task, row) {
   row.replaceChildren(form);
   input.focus(); input.select();
 }
+function moveTask(task, date, beforeId = null) {
+  if (beforeId === task.id) return false;
+  const original = tasks.map(t => t.id).join('|');
+  const previousDate = task.date;
+  tasks = tasks.filter(t => t.id !== task.id);
+  task.date = date;
+  const index = beforeId ? tasks.findIndex(t => t.id === beforeId) : -1;
+  if (index < 0) tasks.push(task); else tasks.splice(index, 0, task);
+  return previousDate !== date || original !== tasks.map(t => t.id).join('|');
+}
+function changeOrder(task, direction) {
+  const siblings = tasks.filter(t => t.date === task.date);
+  const index = siblings.findIndex(t => t.id === task.id);
+  const neighbor = siblings[index + direction];
+  if (!neighbor) return;
+  const a = tasks.indexOf(task), b = tasks.indexOf(neighbor);
+  [tasks[a], tasks[b]] = [tasks[b], tasks[a]];
+  save(); render();
+  const button = weekEl.querySelector(`[data-id="${CSS.escape(task.id)}"] [data-order="${direction}"]`);
+  if (button && !button.disabled) button.focus();
+  announce('Порядок задач изменён.');
+}
+function clearDropHints() {
+  document.querySelectorAll('.drop-before, .drop-after, .drag-over').forEach(el => el.classList.remove('drop-before', 'drop-after', 'drag-over'));
+}
 function makeTask(task) {
   const row = document.createElement('div');
   row.className = 'task' + (task.done ? ' done' : ''); row.draggable = true; row.dataset.id = task.id;
   row.addEventListener('dragstart', e => { cancelEdit(); dragging = task.id; row.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', task.id); });
-  row.addEventListener('dragend', () => { dragging = null; row.classList.remove('dragging'); document.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over')); });
+  row.addEventListener('dragend', () => { dragging = null; row.classList.remove('dragging'); clearDropHints(); });
   const check = document.createElement('input'); check.type = 'checkbox'; check.className = 'check'; check.checked = task.done;
   check.setAttribute('aria-label', `Выполнено: ${task.text}`);
   check.addEventListener('change', () => { task.done = check.checked; save(); render(); });
   const text = document.createElement('span'); text.className = 'task-text'; text.textContent = task.text;
   const actions = document.createElement('div'); actions.className = 'task-actions';
+  const siblings = tasks.filter(t => t.date === task.date);
+  const position = siblings.findIndex(t => t.id === task.id);
+  const up = makeButton(`Вверх: ${task.text}`, '↑', () => changeOrder(task, -1));
+  const down = makeButton(`Вниз: ${task.text}`, '↓', () => changeOrder(task, 1));
+  up.dataset.order = '-1'; down.dataset.order = '1';
+  up.disabled = position === 0; down.disabled = position === siblings.length - 1;
   actions.append(
+    up, down,
     makeButton(`Изменить: ${task.text}`, '✎', () => startEdit(task, row)),
     makeButton(`Перенести: ${task.text}`, '↗', () => { moving = task.id; moveDate.value = task.date; document.querySelector('#move-name').textContent = task.text; dialog.showModal(); }),
     makeButton(`Удалить: ${task.text}`, '×', () => { if (confirm('Удалить задачу «' + task.text + '»?')) { tasks = tasks.filter(t => t.id !== task.id); save(); render(); } })
@@ -115,15 +147,30 @@ function render() {
     month.textContent = key === today ? 'Сегодня' : date.toLocaleDateString('ru-RU', { month: 'long' });
     number.className = 'date-number'; number.textContent = date.getDate(); desc.append(name, month); head.append(desc, number);
     const list = document.createElement('div'); list.className = 'tasks';
-    list.addEventListener('dragover', e => { e.preventDefault(); list.classList.add('drag-over'); });
-    list.addEventListener('dragleave', e => { if (!list.contains(e.relatedTarget)) list.classList.remove('drag-over'); });
+    function dropPosition(e) {
+      const target = e.target.closest('.task');
+      if (!target || !list.contains(target)) return { beforeId: null, target: null, after: false };
+      const task = tasks.find(t => t.id === dragging);
+      const rect = target.getBoundingClientRect();
+      const after = task && task.date === key && e.clientY >= rect.top + rect.height / 2;
+      const next = after ? target.nextElementSibling : target;
+      return { beforeId: next ? next.dataset.id : null, target, after };
+    }
+    list.addEventListener('dragover', e => {
+      if (!dragging) return;
+      e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+      clearDropHints();
+      const position = dropPosition(e);
+      if (position.target) position.target.classList.add(position.after ? 'drop-after' : 'drop-before');
+      else list.classList.add('drag-over');
+    });
+    list.addEventListener('dragleave', e => { if (!list.contains(e.relatedTarget)) clearDropHints(); });
     list.addEventListener('drop', e => {
-      e.preventDefault(); list.classList.remove('drag-over'); if (!dragging) return;
-      const task = tasks.find(t => t.id === dragging); if (!task) return;
-      const target = e.target.closest('.task'); tasks = tasks.filter(t => t.id !== task.id); task.date = key;
-      const index = target ? tasks.findIndex(t => t.id === target.dataset.id) : -1;
-      if (index < 0) tasks.push(task); else tasks.splice(index, 0, task);
-      dragging = null; save(); render(); announce('Задача перенесена.');
+      e.preventDefault();
+      const position = dropPosition(e); clearDropHints();
+      const task = tasks.find(t => t.id === dragging);
+      dragging = null; if (!task) return;
+      if (moveTask(task, key, position.beforeId)) { save(); render(); announce('Задача перенесена.'); }
     });
     for (const task of tasks.filter(t => t.date === key)) list.append(makeTask(task));
     const form = document.createElement('form'); form.className = 'add-form';
@@ -149,5 +196,14 @@ document.querySelector('#prev').addEventListener('click', () => { weekStart = ad
 document.querySelector('#next').addEventListener('click', () => { weekStart = addDays(weekStart, 7); render(); });
 document.querySelector('#today').addEventListener('click', () => { weekStart = startOfWeek(new Date()); render(); });
 document.querySelector('#cancel-move').addEventListener('click', () => dialog.close());
-moveForm.addEventListener('submit', e => { e.preventDefault(); const task = tasks.find(t => t.id === moving); if (!task || !moveDate.value) return; task.date = moveDate.value; save(); dialog.close(); render(); announce('Задача перенесена на ' + parseDate(task.date).toLocaleDateString('ru-RU')); });
+moveForm.addEventListener('submit', e => {
+  e.preventDefault();
+  const task = tasks.find(t => t.id === moving);
+  if (!task || !moveDate.value) return;
+  const date = moveDate.value;
+  const changed = date !== task.date;
+  if (changed) { moveTask(task, date); save(); }
+  dialog.close(); render();
+  announce((changed ? 'Задача перенесена на ' : 'Дата задачи не изменилась: ') + parseDate(date).toLocaleDateString('ru-RU'));
+});
 render();
